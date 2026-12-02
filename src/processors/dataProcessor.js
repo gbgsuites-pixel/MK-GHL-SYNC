@@ -25,7 +25,8 @@ const { fetchLocationCustomFields, customFieldMap } = require("../core/ghlAdmin"
 const {
   compareProtectedFieldMapping,
   hasCompleteProtectedFieldMapping,
-  inspectProtectedFieldSource
+  inspectProtectedFieldSource,
+  applyMonthlySalesDefaults
 } = require("../core/protectedFields");
 
 function strictGhlFieldPreflightEnabled() {
@@ -888,6 +889,9 @@ async function processClient(client) {
     );
     return { contacts: [], stats };
   }
+
+  // Consultants with no orders yet this month start fresh in GHL.
+  stats.salesDefaultsApplied = applyMonthlySalesDefaults(contacts);
 
   logger.info(`Client ${client.clientName} exports COMPLETE.`);
   return { contacts, stats };
