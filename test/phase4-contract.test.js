@@ -128,6 +128,7 @@ test('month start: emptied sales fields warn instead of blocking', () => {
   assert.deepEqual(firstNight.alerts, []);
   assert.equal(firstNight.warnings.length, 1);
   assert.match(firstNight.warnings[0], /New month: Current Wholesale/);
+  assert.match(firstNight.warnings[0], /Reset to \$0 wholesale/);
   assert.equal(firstNight.protectedFields['Current Wholesale'].monthStartReset, true);
   assert.equal(firstNight.protectedFields['Current Wholesale'].interrupted, false);
 
@@ -330,4 +331,35 @@ test('field names match across emoji, case and spacing; plain names win', () => 
     { 'Career Level 🔒': 'career-id' }
   );
   assert.deepEqual(payload, [{ id: 'career-id', field_value: 'Ruby' }]);
+});
+
+test('consultants without orders this month start at $0 and full Star goals', () => {
+  const { applyMonthlySalesDefaults, STAR_TIER_TARGETS } = require('../src/core/protectedFields');
+  const contacts = [
+    { tags: ['Consultant'], customFields: { 'Career Level': 'Ruby', 'Current Wholesale': '', 'Needed for Sapphire': '' } },
+    { tags: ['Consultant'], customFields: { 'Current Wholesale': 650, 'Needed for Sapphire': 1150, 'Needed for Ruby': 1750, 'Needed for Diamond': 2350, 'Needed for Emerald': 2950, 'Needed for Pearl': 4150 } },
+    { tags: ['Client'], customFields: { 'Client Last Order': '11/20/2026', 'Current Wholesale': '' } },
+  ];
+
+  assert.equal(applyMonthlySalesDefaults(contacts), 1);
+
+  const fresh = contacts[0].customFields;
+  assert.equal(fresh['Current Wholesale'], 0);
+  for (const [field, target] of Object.entries(STAR_TIER_TARGETS)) assert.equal(fresh[field], target);
+  assert.equal(fresh['Needed for Sapphire'], 1800);
+  assert.equal(fresh['Needed for Pearl'], 4800);
+
+  // Consultants with orders keep Mary Kay's numbers; customers get no sales fields.
+  assert.equal(contacts[1].customFields['Current Wholesale'], 650);
+  assert.equal(contacts[1].customFields['Needed for Sapphire'], 1150);
+  assert.equal(contacts[2].customFields['Current Wholesale'], '');
+  assert.equal(contacts[2].customFields['Needed for Sapphire'], undefined);
+
+  // 0 is sent to GHL, not skipped as empty.
+  const { buildCustomFieldsPayload } = require('../src/sync/ghlSync');
+  if (typeof buildCustomFieldsPayload === 'function') {
+    const payload = buildCustomFieldsPayload(contacts[0], { 'Current Wholesale': 'cw', 'Needed for Sapphire': 'ns' });
+    assert.deepEqual(payload.find((p) => p.id === 'cw'), { id: 'cw', field_value: '0' });
+    assert.deepEqual(payload.find((p) => p.id === 'ns'), { id: 'ns', field_value: '1800' });
+  }
 });

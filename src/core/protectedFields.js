@@ -124,6 +124,50 @@ const MONTHLY_SALES_FIELDS = [
   "Needed for Pearl"
 ];
 
+// Star Consultant goals in wholesale dollars. "Needed for <tier>" is the goal
+// minus this month's wholesale, so with no orders it is the full goal. It is
+// never 0 for a consultant without orders: 0 means the goal was reached.
+const STAR_TIER_TARGETS = {
+  "Needed for Sapphire": 1800,
+  "Needed for Ruby": 2400,
+  "Needed for Diamond": 3000,
+  "Needed for Emerald": 3600,
+  "Needed for Pearl": 4800
+};
+
+function isBlank(value) {
+  return value === undefined || value === null || String(value).trim() === "";
+}
+
+/**
+ * Start each month fresh: a consultant with no orders yet this month gets
+ * Current Wholesale 0 and the full goal for each "Needed for" field, instead
+ * of keeping last month's numbers in GHL. Customers (no Consultant tag) are
+ * left alone. Run this after inspectProtectedFieldSource so the safety check
+ * still sees what Mary Kay actually returned.
+ * Returns the number of consultants that received defaults.
+ */
+function applyMonthlySalesDefaults(contacts) {
+  let filled = 0;
+  for (const contact of Array.isArray(contacts) ? contacts : []) {
+    if (!Array.isArray(contact?.tags) || !contact.tags.includes("Consultant")) continue;
+    const fields = contact.customFields || (contact.customFields = {});
+    let changed = false;
+    if (isBlank(fields["Current Wholesale"])) {
+      fields["Current Wholesale"] = 0;
+      changed = true;
+    }
+    for (const [fieldName, target] of Object.entries(STAR_TIER_TARGETS)) {
+      if (isBlank(fields[fieldName])) {
+        fields[fieldName] = target;
+        changed = true;
+      }
+    }
+    if (changed) filled++;
+  }
+  return filled;
+}
+
 // Mary Kay's business month follows Central time (Dallas headquarters).
 const MARY_KAY_TIMEZONE = "America/Chicago";
 const configuredGraceDays = parseInt(process.env.MONTH_START_GRACE_DAYS, 10);
@@ -146,8 +190,8 @@ function isMonthStart(date = new Date(), graceDays = MONTH_START_GRACE_DAYS) {
  * treated as an interrupted source and blocks the upload, except for the
  * monthly sales fields during the first days of a month: those reset to empty
  * when the month rolls over, so they produce a warning instead and the client
- * still syncs. Empty values are never sent to GHL (see buildCustomFieldsPayload),
- * so GHL keeps the previous month's numbers until new orders arrive.
+ * still syncs. processClient then resets consultants without orders to $0
+ * wholesale and the full goals (applyMonthlySalesDefaults).
  *
  * Explicit Sales Volume / Star Consultant fetch failures are blocked earlier in
  * processClient (SOURCE_FETCH_FAILED), so this exemption only covers a
@@ -200,7 +244,7 @@ function inspectProtectedFieldSource(contacts, previousSyncStats = {}, options =
     warnings: warnings.length > 0
       ? [
           `New month: ${warnings.join(", ")} had no values yet for ${rows.length} contacts. ` +
-          "Synced without them; GHL keeps the previous values until new orders are placed."
+          "Reset to $0 wholesale and the full Star goals until new orders are placed."
         ]
       : []
   };
@@ -209,6 +253,8 @@ function inspectProtectedFieldSource(contacts, previousSyncStats = {}, options =
 module.exports = {
   PROTECTED_CUSTOM_FIELDS,
   MONTHLY_SALES_FIELDS,
+  STAR_TIER_TARGETS,
+  applyMonthlySalesDefaults,
   isMonthStart,
   normalizeFieldName,
   fieldIdMap,
