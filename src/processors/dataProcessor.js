@@ -871,6 +871,13 @@ async function processClient(client) {
   const sourceCheck = inspectProtectedFieldSource(contacts, client.lastSyncStats);
   stats.protectedFieldStats = sourceCheck.protectedFields;
   stats.protectedFieldAlerts = sourceCheck.alerts;
+  if (sourceCheck.warnings.length > 0) {
+    stats.protectedFieldWarnings = [...(stats.protectedFieldWarnings || []), ...sourceCheck.warnings];
+    logger.warn(
+      `[Protected Fields] ${client.clientName}: ${sourceCheck.warnings.join(" ")}`,
+      { category: "validation", operation: "protected_field_source", status: "succeeded", clientId: client.id || client.consultantNum }
+    );
+  }
   if (!sourceCheck.ok) {
     stats.blocked = true;
     stats.errorCode = "PROTECTED_FIELD_INTERRUPTION";

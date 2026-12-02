@@ -112,11 +112,54 @@ function compareProtectedFieldMapping(storedMap, liveMap) {
   };
 }
 
-function inspectProtectedFieldSource(contacts, previousSyncStats = {}) {
+// Fields built from Mary Kay month-to-date production (Sales Volume and Star
+// Consultant orders). They are legitimately empty for every contact at the
+// start of a month, before anyone in the unit has ordered.
+const MONTHLY_SALES_FIELDS = [
+  "Current Wholesale",
+  "Needed for Sapphire",
+  "Needed for Ruby",
+  "Needed for Diamond",
+  "Needed for Emerald",
+  "Needed for Pearl"
+];
+
+// Mary Kay's business month follows Central time (Dallas headquarters).
+const MARY_KAY_TIMEZONE = "America/Chicago";
+const configuredGraceDays = parseInt(process.env.MONTH_START_GRACE_DAYS, 10);
+const MONTH_START_GRACE_DAYS = Number.isInteger(configuredGraceDays) && configuredGraceDays >= 0
+  ? configuredGraceDays
+  : 5;
+
+function dayOfMonthIn(date, timeZone) {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric" }).format(date);
+  return parseInt(day, 10);
+}
+
+function isMonthStart(date = new Date(), graceDays = MONTH_START_GRACE_DAYS) {
+  return dayOfMonthIn(date, MARY_KAY_TIMEZONE) <= graceDays;
+}
+
+/**
+ * Compare this run's protected-field values with the previous sync.
+ * A field that had values last time and is empty for every contact now is
+ * treated as an interrupted source and blocks the upload, except for the
+ * monthly sales fields during the first days of a month: those reset to empty
+ * when the month rolls over, so they produce a warning instead and the client
+ * still syncs. Empty values are never sent to GHL (see buildCustomFieldsPayload),
+ * so GHL keeps the previous month's numbers until new orders arrive.
+ *
+ * Explicit Sales Volume / Star Consultant fetch failures are blocked earlier in
+ * processClient (SOURCE_FETCH_FAILED), so this exemption only covers a
+ * successful response that contained no month-to-date orders.
+ */
+function inspectProtectedFieldSource(contacts, previousSyncStats = {}, options = {}) {
   const rows = Array.isArray(contacts) ? contacts : [];
   const previous = previousSyncStats?.protectedFields || {};
   const protectedFields = {};
   const alerts = [];
+  const warnings = [];
+  const monthStart = isMonthStart(options.now || new Date(), options.graceDays ?? MONTH_START_GRACE_DAYS);
 
   for (const fieldName of PROTECTED_CUSTOM_FIELDS) {
     let providedCount = 0;
@@ -129,31 +172,44 @@ function inspectProtectedFieldSource(contacts, previousSyncStats = {}) {
     }
 
     const previousProvidedCount = Number(previous[fieldName]?.providedCount) || 0;
-    const interrupted = rows.length > 0 && providedCount === 0 && previousProvidedCount > 0;
+    const emptied = rows.length > 0 && providedCount === 0 && previousProvidedCount > 0;
+    const monthStartReset = emptied && monthStart && MONTHLY_SALES_FIELDS.includes(fieldName);
+    const interrupted = emptied && !monthStartReset;
     protectedFields[fieldName] = {
       contactCount: rows.length,
       providedCount,
       blankCount,
       previousProvidedCount,
-      interrupted
+      interrupted,
+      monthStartReset
     };
 
     if (interrupted) {
       alerts.push(
         `${fieldName} returned no values for ${rows.length} contacts; the previous sync had ${previousProvidedCount} populated value(s).`
       );
+    } else if (monthStartReset) {
+      warnings.push(fieldName);
     }
   }
 
   return {
     ok: alerts.length === 0,
     protectedFields,
-    alerts
+    alerts,
+    warnings: warnings.length > 0
+      ? [
+          `New month: ${warnings.join(", ")} had no values yet for ${rows.length} contacts. ` +
+          "Synced without them; GHL keeps the previous values until new orders are placed."
+        ]
+      : []
   };
 }
 
 module.exports = {
   PROTECTED_CUSTOM_FIELDS,
+  MONTHLY_SALES_FIELDS,
+  isMonthStart,
   normalizeFieldName,
   fieldIdMap,
   resolveFieldId,

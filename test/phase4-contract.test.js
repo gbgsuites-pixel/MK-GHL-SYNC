@@ -109,11 +109,41 @@ test('protected fields block mapping drift and detect an interrupted source fiel
   assert.equal(mapping.changedIds[0].fieldName, 'Activity Status');
 
   const contacts = PROTECTED_CUSTOM_FIELDS.map((fieldName) => ({ customFields: { [fieldName]: fieldName === 'Current Wholesale' ? undefined : 'current' } }));
+  // Mid-month: an emptied sales field is still treated as an interruption.
   const source = inspectProtectedFieldSource(contacts, {
     protectedFields: { 'Current Wholesale': { providedCount: 5 } },
-  });
+  }, { now: new Date('2026-12-16T12:00:00Z') });
   assert.equal(source.ok, false);
   assert.match(source.alerts[0], /Current Wholesale/);
+});
+
+test('month start: emptied sales fields warn instead of blocking', () => {
+  const { MONTHLY_SALES_FIELDS } = require('../src/core/protectedFields');
+  const contacts = [{ customFields: { 'Career Level': 'Ruby', 'Activity Status': 'Active', 'Client Last Order': '2026-11-20' } }];
+  const previous = { protectedFields: Object.fromEntries(MONTHLY_SALES_FIELDS.map((f) => [f, { providedCount: 19 }])) };
+
+  // 00:30 on Dec 1 in Chicago is 06:30 UTC on Dec 2: the nightly run that blocked.
+  const firstNight = inspectProtectedFieldSource(contacts, previous, { now: new Date('2026-12-02T06:30:00Z') });
+  assert.equal(firstNight.ok, true);
+  assert.deepEqual(firstNight.alerts, []);
+  assert.equal(firstNight.warnings.length, 1);
+  assert.match(firstNight.warnings[0], /New month: Current Wholesale/);
+  assert.equal(firstNight.protectedFields['Current Wholesale'].monthStartReset, true);
+  assert.equal(firstNight.protectedFields['Current Wholesale'].interrupted, false);
+
+  // Day 6 in Chicago: outside the grace window, so it blocks again.
+  const later = inspectProtectedFieldSource(contacts, previous, { now: new Date('2026-12-06T18:00:00Z') });
+  assert.equal(later.ok, false);
+  assert.equal(later.alerts.length, MONTHLY_SALES_FIELDS.length);
+});
+
+test('month start never exempts non-sales protected fields', () => {
+  const contacts = [{ customFields: { 'Current Wholesale': '120' } }];
+  const source = inspectProtectedFieldSource(contacts, {
+    protectedFields: { 'Career Level': { providedCount: 64 } },
+  }, { now: new Date('2026-12-02T06:30:00Z') });
+  assert.equal(source.ok, false);
+  assert.match(source.alerts[0], /Career Level/);
 });
 
 test('managed client hydration accepts serialized JSONB values', () => {
