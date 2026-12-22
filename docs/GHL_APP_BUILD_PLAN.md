@@ -20,8 +20,8 @@ admin dashboard inside the GBG Design Company sub-account.
 | 2 | GHL sign-in: decrypt GHL user data (SSO), issue a short app session | backend | done |
 | 3 | OAuth install: callback, install/uninstall webhooks, token storage and refresh; syncs use the app token when one exists | backend | done |
 | 4 | Client API + Sync Now queue (one sync at a time, cooldown, survives restarts); nightly sync waits for a running manual sync | backend | done |
-| 5 | Client page `/app` in the frontend: GHL sign-in, login form, status, history, errors, Sync Now | frontend | next |
-| 6 | Admin view inside GHL: same dashboard, signed in through GHL instead of the access key | frontend + backend | backend done (admin endpoints accept the GHL admin session); frontend next |
+| 5 | Client page `/app` in the frontend: GHL sign-in, login form, status, history, errors, Sync Now | frontend | done (frontend feat/ghl-app) |
+| 6 | Admin view inside GHL: same dashboard, signed in through GHL instead of the access key | frontend + backend | done |
 | 7 | Create the app in the GHL developer portal, attach to the SaaS plan, set env vars | GHL + Render | needs GBG access |
 | 8 | Test sub-account, pilot with 2 to 3 clients, then move the 31 clients | all | later |
 
