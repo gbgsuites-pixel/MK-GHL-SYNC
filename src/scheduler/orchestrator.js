@@ -16,6 +16,7 @@ const { invalidateSession, closeAllSessions } = require("../sessions/sessionMana
 const { startExecution, updatePhase, updateGhlProgress, completeClient, failClient, completeExecution } = require("./progress.js");
 const supabase = require("../core/supabase");
 const logger = require("../utils/logger");
+const { withGhlAccessToken } = require("../ghlApp/oauth");
 
 // ── Execution State ──
 let currentExecution = null;
@@ -163,7 +164,8 @@ async function runFullSyncUnguarded(clients, options = {}) {
   const results = [];
 
   for (let clientIndex = 0; clientIndex < clients.length; clientIndex++) {
-    const client = clients[clientIndex];
+    // Clients connected through the GHL app sync with a fresh app token.
+    const client = await withGhlAccessToken(clients[clientIndex]);
     const clientEntry = {
       name:   client.clientName,
       status: "in_progress",

@@ -8,6 +8,19 @@ const { getActiveClients, getServerConfig } = require("../core/config");
 const { runFullSync } = require("./orchestrator");
 const logger = require("../utils/logger");
 
+const { isRunning: syncIsRunning } = require("./orchestrator");
+
+const IDLE_POLL_MS = 15 * 1000;
+const MAX_IDLE_WAIT_MS = 2 * 60 * 60 * 1000;
+
+async function waitUntilIdle(isBusy = syncIsRunning, pollMs = IDLE_POLL_MS, maxMs = MAX_IDLE_WAIT_MS) {
+  const start = Date.now();
+  while (isBusy() && Date.now() - start < maxMs) {
+    await new Promise(resolve => setTimeout(resolve, pollMs));
+  }
+  return Date.now() - start;
+}
+
 let cronJob = null;
 let activeSchedule = null;
 
@@ -47,6 +60,9 @@ function startCron() {
   cronJob = cron.schedule(cronExpression, async () => {
     logger.info(`[Cron] Scheduled sync triggered.`);
     try {
+      // A Sync Now may be running: wait for it instead of skipping the night.
+      const waitedMs = await waitUntilIdle();
+      if (waitedMs > 0) logger.info(`[Cron] Waited ${Math.round(waitedMs / 1000)}s for a running sync to finish.`);
       const clients = getActiveClients();
       await runFullSync(clients, { triggeredBy: "cron" });
     } catch (e) {
@@ -87,5 +103,6 @@ module.exports = {
   stopCron,
   restartCron,
   isRunning: () => Boolean(cronJob),
-  getActiveSchedule: () => activeSchedule ? { ...activeSchedule } : null
+  getActiveSchedule: () => activeSchedule ? { ...activeSchedule } : null,
+  _waitUntilIdle: waitUntilIdle
 };
