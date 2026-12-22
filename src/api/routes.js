@@ -34,6 +34,13 @@ const {
   missingProtectedFieldNames
 } = require("../core/protectedFields");
 
+const {
+  refreshManagedClientCache,
+  completeMappingFromSameLocation
+} = require("../services/managedClients");
+const { withGhlAccessToken } = require("../ghlApp/oauth");
+const { verifyAppSession, bearerToken } = require("../ghlApp/appSession");
+
 const router = express.Router();
 
 // ── CORS Headers ──
@@ -62,7 +69,7 @@ router.use((req, res, next) => {
   }
 
   res.header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Content-Type, x-api-key");
+  res.header("Access-Control-Allow-Headers", "Content-Type, x-api-key, Authorization");
   if (req.method === "OPTIONS") {
     return res.sendStatus(204);
   }
@@ -74,6 +81,13 @@ function requireAuth(req, res, next) {
   const allowQueryKey = ["1", "true", "yes", "on"].includes(
     String(process.env.ALLOW_QUERY_API_KEY_AUTH || "").toLowerCase()
   );
+  // The admin view inside GHL signs in through GHL (app session, view admin)
+  // instead of typing the access key.
+  const appSession = verifyAppSession(bearerToken(req));
+  if (appSession && appSession.view === "admin") {
+    req.appSession = appSession;
+    return next();
+  }
   const apiKey = req.headers["x-api-key"] ||
     (allowQueryKey ? req.query.apiKey : "");
   if (!apiKey || apiKey !== process.env.API_SECRET_KEY) {
@@ -104,34 +118,6 @@ function requireManagedClients(req, res, next) {
     });
   }
   next();
-}
-
-async function refreshManagedClientCache() {
-  const clients = await supabase.loadManagedClients();
-  setManagedClients(clients);
-  return clients;
-}
-
-async function completeMappingFromSameLocation(locationId, currentMap) {
-  const missing = missingProtectedFieldNames(currentMap);
-  if (missing.length === 0) return currentMap;
-
-  try {
-    const clients = await supabase.listManagedClients({ includeSecrets: false });
-    const trusted = clients.find((client) =>
-      String(client.locationId || "").trim() === String(locationId || "").trim() &&
-      hasCompleteProtectedFieldMapping(client.ghlCustomFields)
-    );
-    if (!trusted) return currentMap;
-
-    // Keep IDs returned by the live API, and fill only the names omitted by
-    // that response. IDs are location-scoped, so a mapping from another
-    // location is never used.
-    return { ...trusted.ghlCustomFields, ...currentMap };
-  } catch (error) {
-    logger.warn(`[API] Same-location custom-field mapping fallback unavailable: ${error.message}`);
-    return currentMap;
-  }
 }
 
 function managedClientResponse(client) {
@@ -392,6 +378,8 @@ router.post("/api/v1/clients/:id/validate-credentials", requireAuth, requireMana
   try {
     managedClient = await supabase.getManagedClient(req.params.id, { includeSecrets: true });
     if (!managedClient) return res.status(404).json({ error: "Managed client not found." });
+    // Clients connected through the GHL app use the app token, not a private one.
+    managedClient = await withGhlAccessToken(managedClient);
 
     const session = await getSession(
       managedClient.consultantNum,

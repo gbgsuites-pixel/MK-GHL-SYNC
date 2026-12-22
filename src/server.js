@@ -17,6 +17,8 @@ const { closeAllSessions } = require("./sessions/sessionManager");
 const supabase = require("./core/supabase");
 const logger = require("./utils/logger");
 const routes = require("./api/routes");
+const appRoutes = require("./api/appRoutes");
+const { startQueue } = require("./scheduler/syncQueue");
 
 const PORT = process.env.PORT || 3000;
 
@@ -47,7 +49,13 @@ app.use((req, res, next) => {
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   next();
 });
-app.use(express.json({ limit: "100kb" }));
+// Keep the raw body of GHL webhooks: their signature is over the exact bytes.
+app.use(express.json({
+  limit: "100kb",
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.startsWith("/ghl-app/webhooks")) req.rawBody = buf;
+  }
+}));
 let shuttingDown = false;
 let httpServer = null;
 
@@ -169,6 +177,9 @@ function startKeepAlive() {
 
 // Mount routes
 app.use("/", routes);
+// GHL app (install, webhooks, Mary Kay Sync page API). Mounted after routes so
+// the CORS and preflight handling in routes applies to it too.
+app.use("/", appRoutes);
 
 // ── Start Server ──
 httpServer = app.listen(PORT, () => {
@@ -217,6 +228,8 @@ httpServer = app.listen(PORT, () => {
       }
     } finally {
       if (!managedMode || managedModeReady) startCron();
+      // Sync Now queue: needs managed clients and the VA-3380 tables.
+      if (managedModeReady) startQueue();
     }
   })();
 
