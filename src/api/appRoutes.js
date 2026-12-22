@@ -15,6 +15,7 @@ const oauth = require("../ghlApp/oauth");
 const webhooks = require("../ghlApp/webhooks");
 const store = require("../ghlApp/store");
 const syncQueue = require("../scheduler/syncQueue");
+const { getProgressStream } = require("../scheduler/progress");
 const { syncProblem, contactProblem, LOGIN_CODES } = require("../ghlApp/friendly");
 const { refreshManagedClientCache, checkClientConnection } = require("../services/managedClients");
 
@@ -141,6 +142,52 @@ function lastSyncSummary(client) {
   };
 }
 
+const FINISHED_PHASES = new Set(["completed", "partial_success", "failed"]);
+
+/**
+ * Live progress of this client's sync while a run is going, or null.
+ * stage: waiting (a run is going, this client's turn has not come yet),
+ * fetching (reading Mary Kay InTouch), preparing (contacts read), sending
+ * (contacts going into the CRM: done / remaining / added / skipped / failed).
+ */
+function liveProgress(client, state = getProgressStream()) {
+  if (!client || !state || state.status !== "running") return null;
+  const clients = Array.isArray(state.clients) ? state.clients : [];
+  const accountsTotal = Number(state.totalClients) || 0;
+  const accountsDone = clients.filter(c => FINISHED_PHASES.has(c.phase)).length;
+  const entry = clients.find(c => c.name === client.clientName);
+  if (!entry) {
+    return { stage: "waiting", accountsDone, accountsTotal, startedAt: state.startTime || null };
+  }
+  if (FINISHED_PHASES.has(entry.phase)) return null;
+  const p = entry.progress || {};
+  const base = { startedAt: state.startTime || null, accountsDone, accountsTotal };
+  if (entry.phase === "fetching_data") return { ...base, stage: "fetching" };
+  const total = Number(p.total ?? p.totalContacts) || 0;
+  const found = {
+    consultants: Number(p.consultants) || 0,
+    customers: Number(p.customers) || 0
+  };
+  if (entry.phase === "data_fetched" || p.cursor === undefined) {
+    return { ...base, stage: "preparing", total, done: 0, remaining: total, synced: 0, skipped: 0, failed: 0, percentage: 0, found };
+  }
+  const done = Math.min(Number(p.cursor) || 0, total || Number(p.cursor) || 0);
+  const synced = Number(p.synced) || 0;
+  const skipped = Number(p.skipped) || 0;
+  return {
+    ...base,
+    stage: "sending",
+    total,
+    done,
+    remaining: Math.max(0, total - done),
+    synced,
+    skipped,
+    failed: Math.max(0, done - synced - skipped),
+    percentage: total > 0 ? Math.round((done / total) * 100) : 0,
+    found
+  };
+}
+
 function maskConsultantNum(num) {
   const text = String(num || "");
   return text.length > 3 ? `${"•".repeat(text.length - 3)}${text.slice(-3)}` : text;
@@ -174,6 +221,7 @@ router.get("/api/app/status", requireAppSession, async (req, res) => {
       lastValidationAt: client.lastValidationAt || null
     } : null,
     lastSync: lastSyncSummary(client),
+    live: liveProgress(client),
     schedule: {
       enabled: Boolean(schedule.enabled),
       cron: schedule.cron || "30 0 * * *",
@@ -357,3 +405,4 @@ router.post("/api/app/sync", requireAppSession, async (req, res) => {
 module.exports = router;
 module.exports._connectionState = connectionState;
 module.exports._allowAttempt = allowAttempt;
+module.exports._liveProgress = liveProgress;

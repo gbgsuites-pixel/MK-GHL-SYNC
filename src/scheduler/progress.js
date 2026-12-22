@@ -43,14 +43,17 @@ function broadcastProgress(data) {
  * Update progress state with phase information.
  */
 function updatePhase(clientName, phase, details) {
-  if (!progressState || progressState.currentClient !== clientName) {
+  if (!progressState) {
     progressState = {
       currentClient: clientName,
-      startTime: progressState?.startTime || new Date().toISOString(),
+      startTime: new Date().toISOString(),
       clients: [],
       totalClients: 0
     };
   }
+  // Keep the run's status, client count and earlier clients: the client page
+  // and the dashboard read them while the run continues.
+  progressState.currentClient = clientName;
 
   // Find or create client entry
   let clientEntry = progressState.clients.find(c => c.name === clientName);

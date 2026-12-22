@@ -235,3 +235,45 @@ test('admin endpoints accept the GHL admin view but not a client view', async ()
     server.close();
   }
 });
+
+test('client page shows live progress of its own sync', () => {
+  const { _liveProgress: live } = require('../src/api/appRoutes');
+  const progress = require('../src/scheduler/progress');
+  const me = { clientName: 'Pat' };
+  assert.equal(live(me, null), null, 'no run going');
+  assert.equal(live(me, { status: 'completed', clients: [] }), null, 'run finished');
+
+  progress.startExecution(3);
+  progress.updatePhase('Sonya', 'fetching_data', {});
+  let state = progress.getProgressStream();
+  assert.equal(state.status, 'running', 'run status survives the first client starting');
+  assert.equal(state.totalClients, 3);
+  assert.deepEqual(live(me, state), { stage: 'waiting', accountsDone: 0, accountsTotal: 3, startedAt: state.startTime });
+
+  progress.completeClient('Sonya', {}, { errors: [] });
+  progress.updatePhase('Pat', 'fetching_data', {});
+  state = progress.getProgressStream();
+  assert.equal(state.clients.length, 2, 'earlier clients are kept');
+  assert.equal(live(me, state).stage, 'fetching');
+  assert.equal(live(me, state).accountsDone, 1);
+
+  progress.updatePhase('Pat', 'data_fetched', { totalContacts: 200, consultants: 40, customers: 160 });
+  assert.equal(live(me, progress.getProgressStream()).stage, 'preparing');
+  assert.equal(live(me, progress.getProgressStream()).remaining, 200);
+
+  progress.updatePhase('Pat', 'ghl_sync', {});
+  progress.updateGhlProgress('Pat', 100, 200, 95, 3, 2);
+  const sending = live(me, progress.getProgressStream());
+  assert.equal(sending.stage, 'sending');
+  assert.equal(sending.done, 100);
+  assert.equal(sending.remaining, 100);
+  assert.equal(sending.synced, 95);
+  assert.equal(sending.skipped, 3);
+  assert.equal(sending.failed, 2);
+  assert.equal(sending.percentage, 50);
+  assert.deepEqual(sending.found, { consultants: 40, customers: 160 });
+
+  progress.completeClient('Pat', {}, { errors: [] });
+  assert.equal(live(me, progress.getProgressStream()), null, 'finished: page shows the last sync instead');
+  progress.completeExecution({ status: 'completed' });
+});
