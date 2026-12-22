@@ -57,18 +57,26 @@ test('app sessions are bound to a location and cannot be altered', () => {
   assert.equal(viewForLocation('LOC123'), 'client');
 });
 
-test('webhook signatures are checked against the GHL key', () => {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+test('webhook signatures are checked against the GHL Ed25519 key', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pem = publicKey.export({ type: 'spki', format: 'pem' });
   const body = Buffer.from(JSON.stringify({ type: 'INSTALL', locationId: 'LOC1' }));
-  const signature = crypto.sign('sha256', body, privateKey).toString('base64');
-  assert.equal(webhooks.verifySignature(body, signature, pem), true);
-  assert.equal(webhooks.verifySignature(Buffer.from('{"type":"UNINSTALL"}'), signature, pem), false);
+  const signature = crypto.sign(null, body, privateKey).toString('base64');
+  const kid = 'abcdEFGH1234_-xy';
+  const noLookup = async () => null;
 
-  const previous = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
-  assert.equal(webhooks.verifySignature(body, signature, ''), false, 'no key in production: refuse');
-  process.env.NODE_ENV = previous;
+  // Key looked up by key ID
+  assert.equal(await webhooks.verifySignature(body, signature, kid, { keys: [], fetchKey: async (k) => (k === kid ? pem : null) }), true);
+  // Known key, no key ID
+  assert.equal(await webhooks.verifySignature(body, signature, undefined, { keys: [pem], fetchKey: noLookup }), true);
+  // Lookup fails: falls back to known keys
+  assert.equal(await webhooks.verifySignature(body, signature, kid, { keys: [pem], fetchKey: async () => { throw new Error('down'); } }), true);
+  // Tampered body, missing signature, unknown key
+  assert.equal(await webhooks.verifySignature(Buffer.from('{"type":"UNINSTALL"}'), signature, kid, { keys: [pem], fetchKey: noLookup }), false);
+  assert.equal(await webhooks.verifySignature(body, '', kid, { keys: [pem], fetchKey: noLookup }), false);
+  assert.equal(await webhooks.verifySignature(body, signature, kid, { keys: [], fetchKey: noLookup }), false);
+  // The built-in GHL key does not accept a signature from another key
+  assert.equal(await webhooks.verifySignature(body, signature, undefined, { fetchKey: noLookup }), false);
 });
 
 test('tokens refresh shortly before they expire', () => {

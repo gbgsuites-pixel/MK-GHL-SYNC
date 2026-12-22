@@ -66,7 +66,7 @@ admin dashboard inside the GBG Design Company sub-account.
 | `GHL_APP_CLIENT_ID`, `GHL_APP_CLIENT_SECRET` | OAuth app credentials from the GHL developer portal |
 | `GHL_APP_SHARED_SECRET` | SSO shared secret (decrypts GHL user data) |
 | `GHL_APP_REDIRECT_URI` | Must match the redirect URL set on the app |
-| `GHL_WEBHOOK_PUBLIC_KEY` | GHL webhook signing key (PEM). Webhooks are refused without it in production |
+| `GHL_WEBHOOK_PUBLIC_KEY` | Optional. Webhooks are checked with Ed25519 (X-GHL-Signature): the key is looked up by key ID from GHL, with GHL's published key built in. Set this only to add another key (PEM) |
 | `ADMIN_LOCATION_ID` | GBG Design Company location ID: opens the admin view |
 | `APP_SESSION_SECRET` | Signs app session tokens (falls back to a key derived from `CLIENT_SECRET_ENCRYPTION_KEY`) |
 | `SYNC_NOW_COOLDOWN_MINUTES` | Sync Now limit per client (default 60) |

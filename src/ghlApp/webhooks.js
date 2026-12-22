@@ -1,39 +1,74 @@
 // =============================================================================
 // GHL APP WEBHOOKS: INSTALL / UNINSTALL
-// GHL signs each webhook. x-wh-signature is an RSA-SHA256 signature of the raw
-// body with GHL's published key (GHL_WEBHOOK_PUBLIC_KEY, PEM).
+// GHL signs each webhook: X-GHL-Signature is a base64 Ed25519 signature of the
+// raw body, and X-GHL-Signature-Kid names the key. The key is looked up by ID
+// from GHL's verification-key API and cached (keys never change once issued),
+// so key rotations need no change here. GHL's published key is built in as a
+// fallback; GHL_WEBHOOK_PUBLIC_KEY (PEM) can add another.
+// Docs: marketplace.gohighlevel.com/docs/webhook/WebhookIntegrationGuide
 // =============================================================================
 
 const crypto = require("crypto");
+const axios = require("axios");
 const store = require("./store");
 const oauth = require("./oauth");
 const supabase = require("../core/supabase");
 const logger = require("../utils/logger");
 
-function isProduction() {
-  return process.env.NODE_ENV === "production";
-}
+const VERIFICATION_KEY_API = "https://services.leadconnectorhq.com/marketplace/webhook/verification-key";
+const KID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 
-function publicKey() {
+// GHL's published Ed25519 signing key (in use since 2026-12-21 07:30 UTC).
+const GHL_PUBLISHED_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAzhX2Zu2n99HuGVhwjXS13e9gkypdaI/p6YN8XLpFLOY=
+-----END PUBLIC KEY-----`;
+
+const keysByKid = new Map();
+
+function configuredKeys() {
   // Render env vars often store PEM newlines as "\n".
-  return String(process.env.GHL_WEBHOOK_PUBLIC_KEY || "").replace(/\\n/g, "\n").trim();
+  const extra = String(process.env.GHL_WEBHOOK_PUBLIC_KEY || "").replace(/\\n/g, "\n").trim();
+  return extra ? [extra, GHL_PUBLISHED_KEY] : [GHL_PUBLISHED_KEY];
 }
 
-/**
- * true when the signature matches. Without a configured key, webhooks are
- * accepted only outside production (local testing).
- */
-function verifySignature(rawBody, signature, key = publicKey()) {
-  if (!key) return !isProduction();
-  if (!rawBody || !signature) return false;
+async function fetchKeyById(kid) {
+  if (keysByKid.has(kid)) return keysByKid.get(kid);
+  const response = await axios.get(`${VERIFICATION_KEY_API}/${kid}`, {
+    timeout: 10000,
+    validateStatus: (status) => status === 200 || status === 404
+  });
+  if (response.status === 404) return null;
+  const { algorithm, publicKey } = response.data || {};
+  if (algorithm !== "Ed25519" || !publicKey) return null;
+  keysByKid.set(kid, publicKey);
+  return publicKey;
+}
+
+function verifyWith(key, body, signature) {
   try {
-    const verifier = crypto.createVerify("SHA256");
-    verifier.update(rawBody);
-    verifier.end();
-    return verifier.verify(key, String(signature), "base64");
+    return crypto.verify(null, body, key, Buffer.from(String(signature), "base64"));
   } catch (_) {
     return false;
   }
+}
+
+/**
+ * Resolves true when X-GHL-Signature matches the raw body.
+ * options.keys / options.fetchKey replace the built-in keys and API lookup (tests).
+ */
+async function verifySignature(rawBody, signature, kid, options = {}) {
+  if (!rawBody || !signature || signature === "N/A") return false;
+  const body = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody), "utf8");
+  const fetchKey = options.fetchKey || fetchKeyById;
+  if (kid && KID_PATTERN.test(String(kid))) {
+    try {
+      const key = await fetchKey(String(kid));
+      if (key && verifyWith(key, body, signature)) return true;
+    } catch (error) {
+      logger.warn(`[GHL App] Webhook key lookup failed, trying known keys: ${error.message}`);
+    }
+  }
+  return (options.keys || configuredKeys()).some((key) => verifyWith(key, body, signature));
 }
 
 async function disconnectClientsAt(locationId) {

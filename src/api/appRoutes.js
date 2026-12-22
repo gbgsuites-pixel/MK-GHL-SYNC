@@ -48,8 +48,12 @@ router.get("/ghl-app/oauth/callback", async (req, res) => {
 });
 
 router.post("/ghl-app/webhooks", async (req, res) => {
-  const signature = req.headers["x-wh-signature"];
-  if (!webhooks.verifySignature(req.rawBody, signature)) {
+  const valid = await webhooks.verifySignature(
+    req.rawBody,
+    req.headers["x-ghl-signature"],
+    req.headers["x-ghl-signature-kid"]
+  );
+  if (!valid) {
     return res.status(401).json({ error: "Invalid webhook signature." });
   }
   try {
