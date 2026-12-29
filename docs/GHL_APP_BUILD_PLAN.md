@@ -1,4 +1,4 @@
-# Mary Kay Sync GHL app: build plan
+# InTouch Sync GHL app: build plan
 
 Branch: `feat/ghl-app` in both repos. The live deployment (main) is not touched
 until this branch is reviewed and merged.
@@ -8,7 +8,7 @@ Scope doc: https://claude.ai/artifact/DativiNviAoy3DJWNfKvNa
 ## What we are building
 
 A private GHL Marketplace app, installed automatically by the Glam Boss Suite
-SaaS plan. It adds a **Mary Kay Sync** custom menu page to each client
+SaaS plan. It adds a **InTouch Sync** custom menu page to each client
 sub-account (history, errors, Sync Now, Mary Kay login form) and shows the
 admin dashboard inside the GBG Design Company sub-account.
 

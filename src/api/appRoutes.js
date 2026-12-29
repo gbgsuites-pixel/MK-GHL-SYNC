@@ -1,7 +1,7 @@
 // =============================================================================
 // GHL APP ROUTES
 // /ghl-app/*  : install callback and webhooks (called by GHL)
-// /api/app/*  : the Mary Kay Sync page (called from inside GHL, app session)
+// /api/app/*  : the InTouch Sync page (called from inside GHL, app session)
 // =============================================================================
 
 const express = require("express");
@@ -34,15 +34,15 @@ router.get("/ghl-app/oauth/callback", async (req, res) => {
   try {
     const result = await oauth.handleAuthorizationCode(String(req.query.code || ""));
     res.type("html").send(installPage(
-      "Mary Kay Sync is installed",
+      "InTouch Sync is installed",
       result.installType === "Company"
         ? "The app is connected to your agency. You can close this window."
-        : "Open Mary Kay Sync from the sidebar to connect your Mary Kay InTouch account. You can close this window."
+        : "Open InTouch Sync from the sidebar to connect your Mary Kay InTouch account. You can close this window."
     ));
   } catch (error) {
     logger.error(`[GHL App] Install failed: ${error.message}`, { category: "admin", operation: "ghl_app_install", status: "failed", errorCode: error.code });
     res.status(400).type("html").send(installPage(
-      "Mary Kay Sync could not be installed",
+      "InTouch Sync could not be installed",
       "Please try installing again. If it keeps failing, contact GBG support."
     ));
   }
@@ -75,7 +75,7 @@ router.post("/api/app/session", (req, res) => {
     const locationId = data.activeLocation || data.locationId;
     if (!locationId) {
       return res.status(400).json({
-        error: "Open Mary Kay Sync from inside a sub-account.",
+        error: "Open InTouch Sync from inside a sub-account.",
         code: "NO_ACTIVE_LOCATION"
       });
     }
@@ -311,7 +311,7 @@ router.post("/api/app/credentials", requireAppSession, async (req, res) => {
     installation = null;
   }
   if (!installation?.accessToken) {
-    return res.status(409).json({ error: "Mary Kay Sync is not fully installed in this account. Contact GBG support.", code: "APP_NOT_INSTALLED" });
+    return res.status(409).json({ error: "InTouch Sync is not fully installed in this account. Contact GBG support.", code: "APP_NOT_INSTALLED" });
   }
 
   const existing = clientForLocation(loc);
