@@ -1,6 +1,6 @@
 // =============================================================================
 // SYNC NOW QUEUE
-// Manual syncs requested from the Mary Kay Sync page. Requests are saved in
+// Manual syncs requested from the InTouch Sync page. Requests are saved in
 // Supabase (sync_queue) and run one at a time by a single worker, so many
 // clicks at once never open several Mary Kay browsers. The worker waits while
 // another sync (the nightly run or an admin sync) is running.

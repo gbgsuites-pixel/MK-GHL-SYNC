@@ -177,7 +177,7 @@ function startKeepAlive() {
 
 // Mount routes
 app.use("/", routes);
-// GHL app (install, webhooks, Mary Kay Sync page API). Mounted after routes so
+// GHL app (install, webhooks, InTouch Sync page API). Mounted after routes so
 // the CORS and preflight handling in routes applies to it too.
 app.use("/", appRoutes);
 
